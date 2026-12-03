@@ -36,6 +36,8 @@ spring:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
+      # Empty = no AUTH (the Compose stacks). Dokploy's Redis service always runs with --requirepass.
+      password: ${REDIS_PASSWORD:}
       repositories:
         enabled: false
 
