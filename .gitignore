@@ -35,3 +35,7 @@ out/
 
 ### VS Code ###
 .vscode/
+
+### Secrets (Dokploy writes the Environment tab to .env next to docker-compose.yml) ###
+.env
+.env.*

@@ -7,3 +7,6 @@ bin
 .vscode
 Dockerfile
 .dockerignore
+.env
+.env.*
+docker-compose.yml

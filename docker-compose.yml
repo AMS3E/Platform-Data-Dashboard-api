@@ -1,0 +1,160 @@
+# Platform Data Dashboard API stack for Dokploy (Compose service): PostgreSQL + Redis + the Spring Boot backend.
+# The frontend is a separate Dokploy Application (repo Platform-Data-Dashboard) that reaches the backend at
+#   http://pdd-backend:8080   (the default built into the frontend image; nothing to set in Dokploy)
+# through the shared dokploy-network. Nothing here is published to the internet: no ports, no domain.
+#
+# Dokploy settings: Provider GitHub, repo Platform-Data-Dashboard-api, branch main, Compose Path ./docker-compose.yml,
+# Isolated Deployment OFF (the backend must stay on dokploy-network). Variables: the Environment tab (written to .env
+# next to this file and used for the ${...} values below).
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  postgres:
+    image: postgres:18.6-alpine
+    restart: unless-stopped
+    shm_size: 256mb
+    stop_grace_period: 30s
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      POSTGRES_DB: platform_data_dashboard
+      POSTGRES_USER: platform_data_dashboard
+      # Used only when the volume is first created: changing it later locks the backend out.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      # PostgreSQL 18 keeps its data under /var/lib/postgresql/18/docker.
+      - pgdata:/var/lib/postgresql
+    networks:
+      - data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "platform_data_dashboard", "-d", "platform_data_dashboard"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
+    logging: *logging
+
+  redis:
+    image: redis:8.10.3-alpine
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    # Cache only: no persistence. Reachable only by the backend (internal "data" network), so no password.
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    networks:
+      - data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      start_period: 10s
+      retries: 5
+    logging: *logging
+
+  backend:
+    build: .
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # Spring Boot shuts down gracefully (running requests and sync work) before the JVM exits.
+    stop_grace_period: 45s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/platform_data_dashboard
+      SPRING_DATASOURCE_USERNAME: platform_data_dashboard
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      CACHE_TYPE: redis
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_HEALTH: "true"
+
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?Set PUBLIC_BASE_URL}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+      CREDENTIAL_KEYS: ${CREDENTIAL_KEYS:?Set CREDENTIAL_KEYS}
+      CREDENTIAL_ACTIVE_KEY: ${CREDENTIAL_ACTIVE_KEY:-1}
+
+      REGISTRATION_ENABLED: ${REGISTRATION_ENABLED:-true}
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+      BOOTSTRAP_ADMIN_NAME: ${BOOTSTRAP_ADMIN_NAME:-Administrator}
+
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
+      YOUTUBE_IMPRESSIONS_CTR_SCALE: ${YOUTUBE_IMPRESSIONS_CTR_SCALE:-AUTO}
+      GA4_DATA_API_READ_TIMEOUT: ${GA4_DATA_API_READ_TIMEOUT:-PT2M}
+
+      FACEBOOK_APP_ID: ${FACEBOOK_APP_ID:-}
+      FACEBOOK_APP_SECRET: ${FACEBOOK_APP_SECRET:-}
+      FACEBOOK_LOGIN_CONFIG_ID: ${FACEBOOK_LOGIN_CONFIG_ID:-}
+      FACEBOOK_GRAPH_API_VERSION: ${FACEBOOK_GRAPH_API_VERSION:-v27.0}
+      FACEBOOK_REDIRECT_URI: ${FACEBOOK_REDIRECT_URI:-}
+      FACEBOOK_MAX_POSTS: ${FACEBOOK_MAX_POSTS:-500}
+
+      TIKTOK_CLIENT_KEY: ${TIKTOK_CLIENT_KEY:-}
+      TIKTOK_CLIENT_SECRET: ${TIKTOK_CLIENT_SECRET:-}
+      TIKTOK_REDIRECT_URI: ${TIKTOK_REDIRECT_URI:-}
+      TIKTOK_MAX_VIDEOS: ${TIKTOK_MAX_VIDEOS:-5000}
+      OAUTH_RELAY_PROBE: ${OAUTH_RELAY_PROBE:-true}
+
+      SYNC_ENABLED: ${SYNC_ENABLED:-true}
+      SYNC_STATISTICS_INTERVAL: ${SYNC_STATISTICS_INTERVAL:-PT30M}
+      SYNC_ANALYTICS_INTERVAL: ${SYNC_ANALYTICS_INTERVAL:-PT6H}
+      SYNC_PENDING_RETRY_INTERVAL: ${SYNC_PENDING_RETRY_INTERVAL:-PT1H}
+      SYNC_FIRST_REPORT_RETRY_INTERVAL: ${SYNC_FIRST_REPORT_RETRY_INTERVAL:-PT15M}
+      SYNC_ANALYTICS_REVISION_DAYS: ${SYNC_ANALYTICS_REVISION_DAYS:-7}
+      SYNC_HISTORY_REFRESH_INTERVAL: ${SYNC_HISTORY_REFRESH_INTERVAL:-P30D}
+      SYNC_HISTORY_REFRESH_DAYS: ${SYNC_HISTORY_REFRESH_DAYS:-400}
+      SYNC_MAX_PENDING_DAYS: ${SYNC_MAX_PENDING_DAYS:-400}
+      SYNC_STATISTICS_MIN_AGE: ${SYNC_STATISTICS_MIN_AGE:-PT15M}
+      SYNC_ACCOUNT_METRICS_INTERVAL: ${SYNC_ACCOUNT_METRICS_INTERVAL:-PT1H}
+      SYNC_CONTENT_REFRESH_INTERVAL: ${SYNC_CONTENT_REFRESH_INTERVAL:-PT6H}
+      SYNC_CONTENT_STATISTICS_INTERVAL: ${SYNC_CONTENT_STATISTICS_INTERVAL:-PT2H}
+      SYNC_CONTENT_LIST_INTERVAL: ${SYNC_CONTENT_LIST_INTERVAL:-PT6H}
+    expose:
+      - "8080"
+    networks:
+      default: {}
+      data: {}
+      # The frontend Application finds the backend by this fixed name. Dokploy adds a random suffix to every
+      # service name it creates, so this alias is what keeps BACKEND_URL stable.
+      dokploy-network:
+        aliases:
+          - pdd-backend
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/8081
+          && printf 'GET /actuator/health HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3
+          && grep -q '"UP"' <&3
+      interval: 30s
+      timeout: 5s
+      start_period: 120s
+      retries: 3
+    logging: *logging
+
+volumes:
+  pgdata:
+
+networks:
+  # Only the backend, PostgreSQL and Redis; no internet access, not reachable from other Dokploy projects.
+  data:
+    internal: true
+  # Dokploy's shared network (already exists on the server); the frontend Application is on it.
+  dokploy-network:
+    external: true
