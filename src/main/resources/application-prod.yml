@@ -1,0 +1,20 @@
+# Production profile. All secrets must be supplied through environment variables or a secret manager.
+pdd:
+  api-docs-public: false
+  security:
+    jwt:
+      cookie-secure: true
+
+springdoc:
+  swagger-ui:
+    enabled: false
+
+management:
+  endpoint:
+    health:
+      show-details: never
+
+logging:
+  level:
+    root: INFO
+    com.dashboard.platform: INFO

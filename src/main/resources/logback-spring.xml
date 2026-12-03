@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Console logging with secret masking. Token values are wrapped in SecretValue and are never logged on purpose;
+  these replace rules are a second line of defence (OAuth parameters including Meta's input_token, Authorization
+  headers including Meta app tokens "app-id|app-secret", JWTs, passwords).
+-->
+<configuration>
+    <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+    <property name="MASKED_MESSAGE"
+              value="%replace(%replace(%replace(%msg){'(?i)(access_token|refresh_token|client_secret|app_secret|fb_exchange_token|input_token|code_verifier|password|auth_code|code|token)=([^&amp;\s,&quot;]+)', '$1=***'}){'(?i)(Bearer\s+)[A-Za-z0-9\-_\.=|]+', '$1***'}){'eyJ[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+', '***jwt***'}"/>
+    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX,UTC} %5p [%X{requestId:-}] %logger{36} - ${MASKED_MESSAGE}%n%wEx</pattern>
+        </encoder>
+    </appender>
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+    </root>
+</configuration>

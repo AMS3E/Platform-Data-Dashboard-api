@@ -1,0 +1,220 @@
+spring:
+  application:
+    name: platform-dashboard
+  profiles:
+    default: dev
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5433/platform_dashboard}
+    username: ${SPRING_DATASOURCE_USERNAME:platform_dashboard}
+    password: ${SPRING_DATASOURCE_PASSWORD:}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+          batch_size: 100
+        order_inserts: true
+        order_updates: true
+  liquibase:
+    change-log: classpath:db/changelog/db.changelog-master.yaml
+  cache:
+    # caffeine (in-process, default) or redis (shared between backend instances; set in Docker Compose)
+    type: ${CACHE_TYPE:caffeine}
+    caffeine:
+      spec: maximumSize=5000,expireAfterWrite=1h
+    redis:
+      time-to-live: 1h
+      key-prefix: "pdd:"
+      cache-null-values: false
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      repositories:
+        enabled: false
+
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+  forward-headers-strategy: framework
+  error:
+    include-stacktrace: never
+    include-message: never
+
+management:
+  server:
+    port: ${MANAGEMENT_PORT:8081}
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  health:
+    redis:
+      # Only checked when Redis is actually used as the cache.
+      enabled: ${REDIS_HEALTH:false}
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+
+pdd:
+  # Public origin of the dashboard (reverse proxy / Next.js). OAuth redirect URIs and post-callback redirects use it.
+  public-base-url: ${PUBLIC_BASE_URL:http://localhost:3000}
+  api-docs-public: false
+  cors:
+    # Only needed when the frontend is served from a different origin than the API (comma-separated).
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:}
+  auth:
+    registration-enabled: ${REGISTRATION_ENABLED:true}
+    max-failed-attempts: 5
+    lockout-duration: PT15M
+    bootstrap-admin:
+      email: ${BOOTSTRAP_ADMIN_EMAIL:}
+      password: ${BOOTSTRAP_ADMIN_PASSWORD:}
+      display-name: ${BOOTSTRAP_ADMIN_NAME:Administrator}
+  security:
+    jwt:
+      # Base64-encoded HMAC key of at least 256 bits. Required; the application refuses to start without it.
+      secret: ${JWT_SECRET:}
+      issuer: platform-dashboard
+      audience: platform-dashboard-api
+      access-token-ttl: PT15M
+      refresh-token-ttl: P7D
+      refresh-cookie-name: pdd_refresh
+      cookie-secure: ${COOKIE_SECURE:true}
+    rate-limit:
+      login-per-minute: 10
+      register-per-hour: 5
+      refresh-per-minute: 30
+  credentials:
+    # Versioned AES-256-GCM key ring for platform tokens: "1:<base64 32 bytes>[,2:<base64 32 bytes>]". Required.
+    keys: ${CREDENTIAL_KEYS:}
+    active-key-version: ${CREDENTIAL_ACTIVE_KEY:1}
+  oauth:
+    state-ttl: PT10M
+    # Before a sign-in whose redirect URI is a tunnel (another host than PUBLIC_BASE_URL), check that the tunnel
+    # still reaches this dashboard, so a stopped tunnel is reported here instead of after approving on the platform.
+    relay-probe: ${OAUTH_RELAY_PROBE:true}
+  sync:
+    enabled: ${SYNC_ENABLED:true}
+    worker-id: ${HOSTNAME:}
+    worker-poll-interval: PT10S
+    planner-interval: PT5M
+    batch-size: 4
+    lease-duration: PT15M
+    max-attempts: 5
+    base-backoff: PT30S
+    max-backoff: PT30M
+    # Scheduled syncs. Facebook, TikTok and GA4 read their counts and daily values together every
+    # account-metrics-interval. YouTube reads current statistics (Data API: subscribers, lifetime views, videos, name,
+    # avatar) every statistics-interval and its daily analytics every analytics-interval, or every
+    # pending-retry-interval while the newest stored day is older than YouTube usually publishes. Each analytics run
+    # asks again for every day not published yet (up to max-pending-days back) and for the last analytics-revision-days
+    # days, which YouTube may still revise. Video and post lists, per-video analytics and bulk reports are refreshed at
+    # most every content-refresh-interval (manual syncs do everything). Opening the dashboard refreshes statistics older
+    # than statistics-min-age. YouTube video statistics (views, likes, comments, details) are a track of their own:
+    # every content-statistics-interval the stored videos are refreshed with videos.list (1 Data API unit per 50
+    # videos), and every content-list-interval the channel's video lists are read too (finds new and deleted videos).
+    account-metrics-interval: ${SYNC_ACCOUNT_METRICS_INTERVAL:PT1H}
+    statistics-interval: ${SYNC_STATISTICS_INTERVAL:PT30M}
+    analytics-interval: ${SYNC_ANALYTICS_INTERVAL:PT6H}
+    pending-retry-interval: ${SYNC_PENDING_RETRY_INTERVAL:PT1H}
+    # From a day before to a day after a report's first file is due (YouTube impressions: 48 hours after the report
+    # job is created), full syncs run every first-report-retry-interval, so the file is read soon after it arrives.
+    first-report-retry-interval: ${SYNC_FIRST_REPORT_RETRY_INTERVAL:PT15M}
+    # Platforms revise older daily values after the revision window (YouTube restates days, for example when it added
+    # TV co-views on 2026-11-16). Every history-refresh-interval the last history-refresh-days days of daily analytics
+    # (channel level, not per video) are read again and changed values replace the stored ones.
+    history-refresh-interval: ${SYNC_HISTORY_REFRESH_INTERVAL:P30D}
+    history-refresh-days: ${SYNC_HISTORY_REFRESH_DAYS:400}
+    analytics-revision-days: ${SYNC_ANALYTICS_REVISION_DAYS:7}
+    max-pending-days: ${SYNC_MAX_PENDING_DAYS:400}
+    statistics-min-age: ${SYNC_STATISTICS_MIN_AGE:PT15M}
+    content-refresh-interval: ${SYNC_CONTENT_REFRESH_INTERVAL:PT6H}
+    content-statistics-interval: ${SYNC_CONTENT_STATISTICS_INTERVAL:PT2H}
+    content-list-interval: ${SYNC_CONTENT_LIST_INTERVAL:PT6H}
+    default-backfill-days: 730
+    page-budget: 10
+    max-pages-per-run: 50
+    sync-log-retention: P90D
+    audit-retention: P365D
+  platforms:
+    youtube:
+      api-key: ${YOUTUBE_API_KEY:}
+      client-id: ${GOOGLE_CLIENT_ID:}
+      client-secret: ${GOOGLE_CLIENT_SECRET:}
+      authorize-url: https://accounts.google.com/o/oauth2/v2/auth
+      token-url: https://oauth2.googleapis.com/token
+      revoke-url: https://oauth2.googleapis.com/revoke
+      userinfo-url: https://openidconnect.googleapis.com/v1/userinfo
+      data-api-base-url: https://www.googleapis.com/youtube/v3
+      analytics-api-base-url: https://youtubeanalytics.googleapis.com/v2
+      reporting-api-base-url: https://youtubereporting.googleapis.com/v1
+      # Newest videos read per channel. 50 videos cost 2 Data API units, so 10,000 videos are about 400 units per sync.
+      max-videos: 10000
+      analytics-chunk-days: 180
+      # Per-video daily values (signed-in channels) are kept for this many days; lifetime per-video values are always read.
+      video-history-days: 730
+      video-batch-size: 200
+      video-day-cell-limit: 20000
+      # How the Reporting API writes impressions click-through rates: AUTO, RATIO (0.05) or PERCENT (5.0).
+      impressions-ctr-scale: ${YOUTUBE_IMPRESSIONS_CTR_SCALE:AUTO}
+    facebook:
+      # FACEBOOK_* names; the older META_* names are still read when FACEBOOK_* is not set.
+      app-id: ${FACEBOOK_APP_ID:${META_APP_ID:}}
+      app-secret: ${FACEBOOK_APP_SECRET:${META_APP_SECRET:}}
+      # Facebook Login for Business configuration ID (sent as config_id); empty = the dialog asks for the scopes.
+      login-config-id: ${FACEBOOK_LOGIN_CONFIG_ID:${META_LOGIN_CONFIG_ID:}}
+      api-version: ${FACEBOOK_GRAPH_API_VERSION:${META_GRAPH_API_VERSION:v27.0}}
+      # Optional. Must equal PUBLIC_BASE_URL + /api/integrations/facebook/callback (checked at startup).
+      redirect-uri: ${FACEBOOK_REDIRECT_URI:}
+      dialog-base-url: https://www.facebook.com
+      graph-base-url: https://graph.facebook.com
+      # Newest posts kept per Page (25 per request, continued across sync calls).
+      max-posts: ${FACEBOOK_MAX_POSTS:500}
+    tiktok:
+      # TikTok Login Kit for Web + Display API v2 (app on developers.tiktok.com; sandbox or production credentials).
+      client-key: ${TIKTOK_CLIENT_KEY:}
+      client-secret: ${TIKTOK_CLIENT_SECRET:}
+      # TikTok accepts only https:// redirect URIs. Empty = PUBLIC_BASE_URL + /api/integrations/tiktok/callback.
+      # Local development: an https tunnel such as https://<your-ngrok-domain>/api/integrations/tiktok/callback;
+      # callbacks arriving there are relayed to PUBLIC_BASE_URL. Register exactly this URI under Login Kit > Web.
+      redirect-uri: ${TIKTOK_REDIRECT_URI:}
+      authorize-url: https://www.tiktok.com/v2/auth/authorize/
+      api-base-url: https://open.tiktokapis.com
+      # Must be enabled for the app in the TikTok developer portal (user.info.profile/stats and video.list need review
+      # for production; sandbox target users can grant them without review).
+      scopes: user.info.basic,user.info.profile,user.info.stats,video.list
+      required-scopes: user.info.basic,user.info.stats,video.list
+      # Public videos read per account (20 per request). The total views of the public videos are recorded only when
+      # the whole list fits.
+      max-videos: ${TIKTOK_MAX_VIDEOS:5000}
+      # Maximum age of a signed webhook delivery (replay protection).
+      webhook-tolerance: PT5M
+    google-analytics:
+      client-id: ${GOOGLE_CLIENT_ID:}
+      client-secret: ${GOOGLE_CLIENT_SECRET:}
+      authorize-url: https://accounts.google.com/o/oauth2/v2/auth
+      token-url: https://oauth2.googleapis.com/token
+      revoke-url: https://oauth2.googleapis.com/revoke
+      userinfo-url: https://openidconnect.googleapis.com/v1/userinfo
+      admin-api-base-url: https://analyticsadmin.googleapis.com/v1beta
+      data-api-base-url: https://analyticsdata.googleapis.com/v1beta
+      max-properties: 100
+      max-pages: 100
+      report-chunk-days: 365
+      content-window-days: 28
+      # One report on a busy property can take Google longer than the 30 s used for other platform calls.
+      data-api-read-timeout: ${GA4_DATA_API_READ_TIMEOUT:PT2M}

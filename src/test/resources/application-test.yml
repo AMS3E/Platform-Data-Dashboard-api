@@ -1,0 +1,36 @@
+# Test profile. All values are test-only fixtures (never real credentials).
+pdd:
+  public-base-url: http://localhost:3000
+  api-docs-public: true
+  auth:
+    registration-enabled: true
+    bootstrap-admin:
+      email: ""
+      password: ""
+  security:
+    # Weak BCrypt cost keeps the test suite fast; production uses 12.
+    bcrypt-strength: 4
+    jwt:
+      # Base64 of a 32-byte test key: "test-only-jwt-signing-key-32byte"
+      secret: dGVzdC1vbmx5LWp3dC1zaWduaW5nLWtleS0zMmJ5dGU=
+      cookie-secure: true
+    rate-limit:
+      login-per-minute: 1000
+      register-per-hour: 1000
+      refresh-per-minute: 1000
+  credentials:
+    # Base64 of the 32-byte test key "test-only-credential-key-32bytes"
+    keys: 1:dGVzdC1vbmx5LWNyZWRlbnRpYWwta2V5LTMyYnl0ZXM=
+    active-key-version: 1
+  oauth:
+    # Test tunnel hosts do not exist; CallbackRelayProbeTest covers the probe.
+    relay-probe: false
+  sync:
+    # Background workers are off in tests; tests drive the queue explicitly.
+    enabled: false
+
+logging:
+  level:
+    com.dashboard.platform: INFO
+    org.testcontainers: WARN
+    liquibase: WARN

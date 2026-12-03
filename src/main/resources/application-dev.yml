@@ -1,0 +1,8 @@
+# Local development profile (default). Secrets still come from the environment / .env file.
+pdd:
+  api-docs-public: true
+
+logging:
+  level:
+    com.dashboard.platform: DEBUG
+    org.springframework.security: INFO
