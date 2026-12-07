@@ -9,8 +9,11 @@ import java.util.UUID;
 
 public interface RefreshTokenService {
 
-    /** Issues a token in {@code familyId}, or in a new family when {@code familyId} is null (new sign-in). */
-    IssuedRefreshToken issue(User user, UUID familyId, ClientInfo client);
+    /**
+     * Issues a token in {@code familyId}, or in a new family when {@code familyId} is null (new sign-in).
+     * Rotation keeps the family's {@code persistent} choice.
+     */
+    IssuedRefreshToken issue(User user, UUID familyId, boolean persistent, ClientInfo client);
 
     /**
      * Rotates a refresh token. Reuse of an already-rotated token outside the grace period revokes the family.

@@ -43,6 +43,10 @@ public class RefreshToken extends BaseEntity {
     @Column(name = "token_hash", nullable = false, unique = true, length = 64, updatable = false)
     private String tokenHash;
 
+    /** False when the user signed in without "Remember me": the cookie then ends with the browser session. */
+    @Column(name = "persistent", nullable = false, updatable = false)
+    private boolean persistent;
+
     @Column(name = "expires_at", nullable = false, updatable = false)
     private Instant expiresAt;
 

@@ -41,19 +41,21 @@ public class RefreshTokenServiceImpl implements RefreshTokenService {
 
     @Override
     @Transactional
-    public IssuedRefreshToken issue(User user, UUID familyId, ClientInfo client) {
+    public IssuedRefreshToken issue(User user, UUID familyId, boolean persistent, ClientInfo client) {
         String raw = SecureTokens.randomUrlSafe(TOKEN_BYTES);
         Instant now = clock.instant();
         RefreshToken token = refreshTokenRepository.save(RefreshToken.builder()
                 .user(user)
                 .familyId(familyId != null ? familyId : UuidV7.generate())
                 .tokenHash(Hashing.sha256Hex(raw))
+                .persistent(persistent)
                 .createdAt(now)
                 .expiresAt(now.plus(jwtProperties.refreshTokenTtl()))
                 .userAgent(client.userAgent())
                 .ipAddress(client.ipAddress())
                 .build());
-        return new IssuedRefreshToken(token.getId(), token.getFamilyId(), raw, token.getExpiresAt());
+        return new IssuedRefreshToken(token.getId(), token.getFamilyId(), raw, token.getExpiresAt(),
+                token.isPersistent());
     }
 
     @Override
@@ -73,7 +75,7 @@ public class RefreshTokenServiceImpl implements RefreshTokenService {
                     && current.getRevokedAt().plus(jwtProperties.refreshRotationGracePeriod()).isAfter(now);
             if (withinGrace && user.isActive() && !current.isExpiredAt(now)) {
                 // Concurrent refresh (e.g. two tabs) shortly after rotation: issue a sibling token in the same family.
-                return new RotationResult(user, issue(user, current.getFamilyId(), client));
+                return new RotationResult(user, issue(user, current.getFamilyId(), current.isPersistent(), client));
             }
             if (rotated) {
                 int revoked = refreshTokenRepository.revokeFamily(current.getFamilyId(),
@@ -91,7 +93,7 @@ public class RefreshTokenServiceImpl implements RefreshTokenService {
             refreshTokenRepository.revokeFamily(current.getFamilyId(), RefreshTokenRevocationReason.USER_DISABLED, now);
             throw invalidToken();
         }
-        IssuedRefreshToken next = issue(user, current.getFamilyId(), client);
+        IssuedRefreshToken next = issue(user, current.getFamilyId(), current.isPersistent(), client);
         current.revoke(RefreshTokenRevocationReason.ROTATED, now, next.id());
         return new RotationResult(user, next);
     }

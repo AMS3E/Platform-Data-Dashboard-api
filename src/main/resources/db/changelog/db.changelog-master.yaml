@@ -47,3 +47,5 @@ databaseChangeLog:
       file: db/changelog/changes/0023-tiktok-display-api.sql
   - include:
       file: db/changelog/changes/0024-tiktok-engagement.sql
+  - include:
+      file: db/changelog/changes/0025-refresh-token-persistence.sql

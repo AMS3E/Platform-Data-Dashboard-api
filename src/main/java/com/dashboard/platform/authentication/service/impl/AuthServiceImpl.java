@@ -115,7 +115,7 @@ public class AuthServiceImpl implements AuthService {
         }
         user.registerSuccessfulLogin(now);
         userRepository.save(user);
-        IssuedRefreshToken refreshToken = refreshTokenService.issue(user, null, client);
+        IssuedRefreshToken refreshToken = refreshTokenService.issue(user, null, request.persistentSession(), client);
         auditLogService.record(AuditEventRequest.byUser(user.getId(), AuditActions.LOGIN_SUCCEEDED, "USER",
                 user.getId(), AuditOutcome.SUCCESS, Map.of()));
         return new AuthSession(buildResponse(user), refreshToken);

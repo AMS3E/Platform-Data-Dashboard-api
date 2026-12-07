@@ -2,6 +2,7 @@ package com.dashboard.platform.authentication;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -82,6 +83,32 @@ class AuthControllerIntegrationTest extends AbstractIntegrationTest {
         assertThat(cookie.getSameSite()).isEqualTo("Strict");
         assertThat(cookie.getPath()).isEqualTo("/api/auth");
         assertThat(cookie.getMaxAge()).isPositive();
+    }
+
+    @Test
+    void loginWithoutRememberMeSetsABrowserSessionCookieThatRotationKeeps() throws Exception {
+        String email = uniqueEmail();
+        register(email, PASSWORD);
+
+        MvcResult result = mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"%s\",\"password\":\"%s\",\"rememberMe\":false}".formatted(email, PASSWORD)))
+                .andExpect(status().isOk())
+                .andReturn();
+        Cookie cookie = result.getResponse().getCookie(REFRESH_COOKIE);
+        assertThat(cookie).isNotNull();
+        assertThat(cookie.isHttpOnly()).isTrue();
+        assertThat(result.getResponse().getHeader("Set-Cookie")).doesNotContain("Max-Age").doesNotContain("Expires");
+
+        MvcResult rotated = mockMvc.perform(post("/api/auth/refresh").cookie(cookie).header("X-Requested-With", "pdd"))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(rotated.getResponse().getCookie(REFRESH_COOKIE).getValue()).isNotEqualTo(cookie.getValue());
+        assertThat(rotated.getResponse().getHeader("Set-Cookie")).doesNotContain("Max-Age");
+
+        mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"%s\",\"password\":\"%s\",\"rememberMe\":true}".formatted(email, PASSWORD)))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Set-Cookie", containsString("Max-Age=")));
     }
 
     @Test
